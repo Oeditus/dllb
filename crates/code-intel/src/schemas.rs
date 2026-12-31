@@ -30,8 +30,8 @@ pub const ALL_EDGE_TYPES: &[&str] = &[
 
 /// Create a schemafull table definition for AST nodes.
 ///
-/// The 13 fields below are exactly the ones [`crate::ingest`] writes (plus the
-/// three optional embedding fields, which the query layer fills in later).
+/// The 17 fields below match [`crate::ingest`] and the Elixir `dllb_ex`
+/// `Dllb.Schema` definition (plus the three optional embedding fields).
 /// Keep this list and `ingest::generate_dllb_queries` in sync -- schemafull
 /// validation rejects unknown fields, so a divergence makes ingested rows
 /// unwritable.
@@ -41,6 +41,10 @@ pub const ALL_EDGE_TYPES: &[&str] = &[
 /// - `kind` (String, required) -- MetaAST node type atom name
 /// - `language` (String, required) -- source language
 /// - `file_path` (String) -- path to the source file
+/// - `module` (String) -- enclosing module/container name
+/// - `arity` (Int) -- function arity
+/// - `visibility` (String) -- "public", "private", or "protected"
+/// - `project_path` (String) -- project root identifier for multi-project indexes
 /// - `line_start` (Int) -- starting line number
 /// - `line_end` (Int) -- ending line number
 /// - `source_text` (String) -- raw source code text
@@ -72,6 +76,26 @@ pub fn ast_node_schema() -> TableDefinition {
             },
             FieldDefinition {
                 name: "file_path".into(),
+                field_type: FieldType::String,
+                required: false,
+            },
+            FieldDefinition {
+                name: "module".into(),
+                field_type: FieldType::String,
+                required: false,
+            },
+            FieldDefinition {
+                name: "arity".into(),
+                field_type: FieldType::Int,
+                required: false,
+            },
+            FieldDefinition {
+                name: "visibility".into(),
+                field_type: FieldType::String,
+                required: false,
+            },
+            FieldDefinition {
+                name: "project_path".into(),
                 field_type: FieldType::String,
                 required: false,
             },
@@ -129,6 +153,7 @@ pub fn ast_node_schema() -> TableDefinition {
 pub const DOCUMENT_KINDS: &[&str] = &[
     "function_def",
     "container",
+    "macro_def",
     "lambda",
     "property",
     "type_annotation",
@@ -143,12 +168,16 @@ mod tests {
         let schema = ast_node_schema();
         assert_eq!(schema.name, "ast_node");
         assert_eq!(schema.schema_mode, SchemaMode::Schemafull);
-        assert_eq!(schema.fields.len(), 13);
+        assert_eq!(schema.fields.len(), 17);
 
         let names: Vec<&str> = schema.fields.iter().map(|f| f.name.as_str()).collect();
         assert!(names.contains(&"name"));
         assert!(names.contains(&"kind"));
         assert!(names.contains(&"language"));
+        assert!(names.contains(&"module"));
+        assert!(names.contains(&"arity"));
+        assert!(names.contains(&"visibility"));
+        assert!(names.contains(&"project_path"));
         assert!(names.contains(&"source_embedding"));
         assert!(names.contains(&"structure_embedding"));
         assert!(names.contains(&"docstring_embedding"));

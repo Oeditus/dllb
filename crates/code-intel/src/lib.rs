@@ -4,16 +4,16 @@
 //!
 //! Rust-native companion to the Elixir [metastatic](https://github.com/Oeditus/metastatic)
 //! library. Provides MetaAST types faithful to the METAST_SPEC.md
-//! specification, covering all 46 node types across four meta-modeling
+//! specification, covering all 52 node types across four meta-modeling
 //! layers (M2.1 Core, M2.2 Extended, M2.2s Structural, M2.3 Native).
 //!
-//! - [`meta_ast`]: `MetaNode`, `NodeType` (46 variants), `MetaValue`,
+//! - [`meta_ast`]: `MetaNode`, `NodeType` (52 variants), `MetaValue`,
 //!   `NodeChildren`, `Layer` -- the complete MetaAST type system
 //! - [`tokenizer`]: code-aware tokenizer splitting camelCase/snake_case,
 //!   stripping noise keywords, suitable for Tantivy full-text indexing
-//! - [`schemas`]: predefined `TableDefinition` for AST nodes with 13
+//! - [`schemas`]: predefined `TableDefinition` for AST nodes with 17
 //!   fields (including vector embedding fields), and 6 edge type constants
-//! - [`extract`]: tree walking, function/import/variable/call extraction
+//! - [`extract`]: tree walking, function/macro/container/import/variable/call extraction
 //! - [`ingest`]: MetaAST tree -> `ast_node` documents + graph edges, and
 //!   the query-language batch that loads them
 
@@ -27,7 +27,7 @@ pub mod similarity;
 pub mod tokenizer;
 
 pub use diff::{AstChange, ChangeKind, DiffSummary, diff_trees};
-pub use extract::{FunctionInfo, ImportInfo};
+pub use extract::{ContainerInfo, FunctionInfo, ImportInfo, MacroInfo};
 pub use ingest::{AstDocument, AstEdge, IngestBatch, IngestStats};
 pub use meta_ast::{Layer, MetaNode, MetaValue, NodeChildren, NodeType};
 pub use query_helpers::{

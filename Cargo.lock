@@ -442,7 +442,7 @@ checksum = "abd57806937c9cc163efc8ea3910e00a62e2aeb0b8119f1793a978088f8f6b04"
 
 [[package]]
 name = "dllb-cli"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "dllb-query",
  "dllb-storage",
@@ -453,7 +453,7 @@ dependencies = [
 
 [[package]]
 name = "dllb-code-intel"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "dllb-core",
  "dllb-document",
@@ -466,7 +466,7 @@ dependencies = [
 
 [[package]]
 name = "dllb-core"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -475,7 +475,7 @@ dependencies = [
 
 [[package]]
 name = "dllb-document"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "criterion",
  "dllb-core",
@@ -488,7 +488,7 @@ dependencies = [
 
 [[package]]
 name = "dllb-graph"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "criterion",
  "dllb-core",
@@ -499,7 +499,7 @@ dependencies = [
 
 [[package]]
 name = "dllb-query"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "dllb-code-intel",
  "dllb-core",
@@ -515,7 +515,7 @@ dependencies = [
 
 [[package]]
 name = "dllb-search"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "criterion",
  "dllb-core",
@@ -525,7 +525,7 @@ dependencies = [
 
 [[package]]
 name = "dllb-server"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "dllb-core",
  "dllb-graph",
@@ -539,7 +539,7 @@ dependencies = [
 
 [[package]]
 name = "dllb-storage"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "async-trait",
  "bytes",
@@ -553,7 +553,7 @@ dependencies = [
 
 [[package]]
 name = "dllb-vector"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "criterion",
  "dllb-core",

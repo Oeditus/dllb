@@ -101,7 +101,14 @@ pub fn diff_trees(old: &MetaNode, new: &MetaNode) -> DiffSummary {
     for old_ent in &old_entities {
         match new_entities.iter().find(|n| n.key == old_ent.key) {
             Some(new_ent) => {
-                if old_ent.node != new_ent.node {
+                // For containers, only compare container metadata (not nested
+                // functions/imports, which are diffed as their own entities).
+                let changed = if old_ent.node.node_type == NodeType::Container {
+                    old_ent.node.meta != new_ent.node.meta
+                } else {
+                    old_ent.node != new_ent.node
+                };
+                if changed {
                     changes.push(AstChange {
                         kind: ChangeKind::Modified,
                         node_type: new_ent.node.node_type,
@@ -193,11 +200,22 @@ fn collect_named_entities(root: &MetaNode) -> Vec<NamedEntity<'_>> {
 
 fn collect_recursive<'a>(node: &'a MetaNode, out: &mut Vec<NamedEntity<'a>>) {
     match node.node_type {
+        NodeType::Container => {
+            if let Some(name) = node.get_meta_str("name") {
+                out.push(NamedEntity {
+                    key: format!("container::{}", name),
+                    node,
+                });
+            }
+        }
         NodeType::FunctionDef => {
             if let Some(name) = node.get_meta_str("name") {
                 let arity = match node.get_meta("arity") {
                     Some(MetaValue::Int(a)) => *a,
-                    _ => 0,
+                    _ => match node.get_meta("params") {
+                        Some(MetaValue::List(p)) => p.len() as i64,
+                        _ => 0,
+                    },
                 };
                 out.push(NamedEntity {
                     key: format!("fn::{}/{}", name, arity),
@@ -205,8 +223,19 @@ fn collect_recursive<'a>(node: &'a MetaNode, out: &mut Vec<NamedEntity<'a>>) {
                 });
             }
         }
+        NodeType::MacroDef => {
+            if let Some(name) = node.get_meta_str("name") {
+                out.push(NamedEntity {
+                    key: format!("macro::{}", name),
+                    node,
+                });
+            }
+        }
         NodeType::Import => {
-            if let Some(source) = node.get_meta_str("source") {
+            if let Some(source) = node
+                .get_meta_str("source")
+                .or_else(|| node.get_meta_str("module"))
+            {
                 out.push(NamedEntity {
                     key: format!("import::{}", source),
                     node,

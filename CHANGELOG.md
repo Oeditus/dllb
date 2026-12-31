@@ -5,6 +5,30 @@ All notable changes to `dllb` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.1] - 2026-12-31
+
+### Added
+- `dllb-code-intel`: updated `NodeType` to all 52 canonical MetaAST node types
+  (`Export`, `Spread`, `Labeled`, `MacroDef`, `Precedencegroup`, `Fixity`; moved
+  `Wildcard` to `Layer::Core` with canonical `"wildcard"` and `"_"` alias).
+- `dllb-code-intel`: added `MetaValue::Map`, `MetaNode::get_meta_int`,
+  `line_start`, `line_end`, `extract_macros`, and `extract_containers`.
+- `dllb-code-intel`: aligned `ast_node_schema()` to 17 fields (adding `module`,
+  `arity`, `visibility`, `project_path`) for full parity with `dllb_ex`, and
+  added `"macro_def"` to `DOCUMENT_KINDS`.
+
+### Fixed
+- `dllb-code-intel`: `extract_functions` now reads parameter names from modern
+  `MetaNode(Param)` lists and infers `arity` from `params.len()` when omitted.
+- `dllb-code-intel`: `prepare_batch` now indexes top-level `FunctionDef` nodes
+  inside root `Block`s and `MacroDef` nodes inside containers, and populates
+  `module`, `arity`, `visibility`, and `line_end`.
+- `dllb-code-intel`: `diff_trees` now tracks `Container` (via metadata
+  comparison) and `MacroDef` entities.
+- `dllb-code-intel`: `scope_at` accepts both `line`/`end_line` and
+  `line_start`/`line_end`; `complexity_estimate` counts `Comprehension` and
+  `Filter`; `code_tokenize` adds noise keywords for newer Metastatic languages.
+
 ## [1.2.0] - 2026-11-27
 
 ### Changed (breaking)

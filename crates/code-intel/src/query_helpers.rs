@@ -4,7 +4,7 @@
 //! parent/sibling/ancestor lookups, type and name searches, scope resolution,
 //! call target extraction, and complexity estimation.
 
-use crate::meta_ast::{MetaNode, MetaValue, NodeType};
+use crate::meta_ast::{MetaNode, NodeType};
 
 /// Find the immediate parent of a target node in the tree.
 /// Uses pointer equality to identify the target.
@@ -137,14 +137,10 @@ pub fn scope_at(root: &MetaNode, line: i64) -> Vec<&MetaNode> {
 }
 
 fn scope_at_inner<'a>(node: &'a MetaNode, line: i64, results: &mut Vec<&'a MetaNode>) {
-    let contains = if let (Some(&MetaValue::Int(start)), Some(&MetaValue::Int(end))) =
-        (node.get_meta("line_start"), node.get_meta("line_end"))
-    {
-        line >= start && line <= end
-    } else if let Some(&MetaValue::Int(l)) = node.get_meta("line") {
-        line == l
-    } else {
-        false
+    let contains = match (node.line_start(), node.line_end()) {
+        (Some(start), Some(end)) => line >= start && line <= end,
+        (Some(l), None) => line == l,
+        _ => false,
     };
 
     if contains {
@@ -190,7 +186,9 @@ fn count_branches(node: &MetaNode, count: &mut usize) {
         | NodeType::Loop
         | NodeType::PatternMatch
         | NodeType::MatchArm
-        | NodeType::ExceptionHandling => {
+        | NodeType::ExceptionHandling
+        | NodeType::Comprehension
+        | NodeType::Filter => {
             *count += 1;
         }
         _ => {}

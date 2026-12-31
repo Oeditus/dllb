@@ -14,7 +14,7 @@ members = [
 ]
 
 [workspace.package]
-version = "1.2.0"
+version = "1.2.1"
 edition = "2024"
 license = "MIT"
 authors = ["Aleksei Matiushkin <am@mudasobwa.ru>"]
@@ -25,14 +25,14 @@ readme = "README.md"
 
 [workspace.dependencies]
 # Internal crates
-dllb-core = { path = "crates/core", version = "1.2.0" }
-dllb-storage = { path = "crates/storage", version = "1.2.0" }
-dllb-document = { path = "crates/document", version = "1.2.0" }
-dllb-graph = { path = "crates/graph", version = "1.2.0" }
-dllb-search = { path = "crates/search", version = "1.2.0" }
-dllb-vector = { path = "crates/vector", version = "1.2.0" }
-dllb-code-intel = { path = "crates/code-intel", version = "1.2.0" }
-dllb-query = { path = "crates/query", version = "1.2.0" }
+dllb-core = { path = "crates/core", version = "1.2.1" }
+dllb-storage = { path = "crates/storage", version = "1.2.1" }
+dllb-document = { path = "crates/document", version = "1.2.1" }
+dllb-graph = { path = "crates/graph", version = "1.2.1" }
+dllb-search = { path = "crates/search", version = "1.2.1" }
+dllb-vector = { path = "crates/vector", version = "1.2.1" }
+dllb-code-intel = { path = "crates/code-intel", version = "1.2.1" }
+dllb-query = { path = "crates/query", version = "1.2.1" }
 
 # Serialization
 serde = { version = "1.0.229", features = ["derive"] }

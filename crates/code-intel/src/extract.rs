@@ -25,6 +25,37 @@ pub struct ImportInfo {
     pub language: Option<String>,
 }
 
+/// Information about a macro definition extracted from a MetaAST tree.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MacroInfo {
+    pub name: String,
+    pub line: Option<i64>,
+}
+
+/// Information about a container (module/class/struct/etc.) extracted from a MetaAST tree.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ContainerInfo {
+    pub name: String,
+    pub container_type: String,
+    pub language: Option<String>,
+    pub line: Option<i64>,
+}
+
+/// Extract a parameter name from either a legacy string/atom or a modern `:param` MetaNode.
+fn extract_param_name(value: &MetaValue) -> Option<String> {
+    match value {
+        MetaValue::String(s) | MetaValue::Atom(s) => Some(s.clone()),
+        MetaValue::Node(n) => {
+            if let Some(MetaValue::String(s) | MetaValue::Atom(s)) = n.leaf_value() {
+                Some(s.clone())
+            } else {
+                n.get_meta_str("name").map(String::from)
+            }
+        }
+        _ => None,
+    }
+}
+
 /// Walk a MetaAST tree depth-first (pre-order), calling `f` on each node.
 pub fn walk(node: &MetaNode, f: &mut impl FnMut(&MetaNode)) {
     f(node);
@@ -61,25 +92,20 @@ pub fn extract_functions(node: &MetaNode) -> Vec<FunctionInfo> {
         if n.node_type == NodeType::FunctionDef {
             let name = n.get_meta_str("name").unwrap_or("").to_string();
             let visibility = n.get_meta_str("visibility").unwrap_or("public").to_string();
-            let line = match n.get_meta("line") {
-                Some(MetaValue::Int(l)) => Some(*l),
-                _ => None,
-            };
-            let arity = match n.get_meta("arity") {
-                Some(MetaValue::Int(a)) => *a as usize,
-                _ => 0,
+            let line = n.line_start();
+
+            // Extract param names from the :params metadata (supports both
+            // legacy MetaValue::String lists and modern MetaNode(Param) lists).
+            let params: Vec<String> = match n.get_meta("params") {
+                Some(MetaValue::List(param_list)) => {
+                    param_list.iter().filter_map(extract_param_name).collect()
+                }
+                _ => vec![],
             };
 
-            // Extract param names from the :params metadata.
-            let params = match n.get_meta("params") {
-                Some(MetaValue::List(param_list)) => param_list
-                    .iter()
-                    .filter_map(|p| match p {
-                        MetaValue::String(s) => Some(s.clone()),
-                        _ => None,
-                    })
-                    .collect(),
-                _ => vec![],
+            let arity = match n.get_meta("arity") {
+                Some(MetaValue::Int(a)) => *a as usize,
+                _ => params.len(),
             };
 
             functions.push(FunctionInfo {
@@ -94,12 +120,52 @@ pub fn extract_functions(node: &MetaNode) -> Vec<FunctionInfo> {
     functions
 }
 
+/// Extract all macro definitions from a MetaAST tree.
+pub fn extract_macros(node: &MetaNode) -> Vec<MacroInfo> {
+    let mut macros = Vec::new();
+    walk(node, &mut |n| {
+        if n.node_type == NodeType::MacroDef {
+            let name = n.get_meta_str("name").unwrap_or("anonymous").to_string();
+            let line = n.line_start();
+            macros.push(MacroInfo { name, line });
+        }
+    });
+    macros
+}
+
+/// Extract all container declarations from a MetaAST tree.
+pub fn extract_containers(node: &MetaNode) -> Vec<ContainerInfo> {
+    let mut containers = Vec::new();
+    walk(node, &mut |n| {
+        if n.node_type == NodeType::Container {
+            let name = n.get_meta_str("name").unwrap_or("anonymous").to_string();
+            let container_type = n
+                .get_meta_str("container_type")
+                .unwrap_or("container")
+                .to_string();
+            let language = n.get_meta_str("language").map(String::from);
+            let line = n.line_start();
+            containers.push(ContainerInfo {
+                name,
+                container_type,
+                language,
+                line,
+            });
+        }
+    });
+    containers
+}
+
 /// Extract all import directives from a MetaAST tree.
 pub fn extract_imports(node: &MetaNode) -> Vec<ImportInfo> {
     let mut imports = Vec::new();
     walk(node, &mut |n| {
         if n.node_type == NodeType::Import {
-            let source = n.get_meta_str("source").unwrap_or("").to_string();
+            let source = n
+                .get_meta_str("source")
+                .or_else(|| n.get_meta_str("module"))
+                .unwrap_or("")
+                .to_string();
             let import_type = n
                 .get_meta_str("import_type")
                 .unwrap_or("import")
@@ -271,5 +337,70 @@ mod tests {
         let tree = sample_tree();
         let calls = extract_calls(&tree);
         assert_eq!(calls, vec!["IO.puts"]);
+    }
+
+    #[test]
+    fn extract_fns_handles_modern_param_nodes_and_inferred_arity() {
+        let fn_node = MetaNode::composite(
+            NodeType::FunctionDef,
+            vec![
+                ("name".into(), MetaValue::String("compute".into())),
+                ("visibility".into(), MetaValue::Atom("protected".into())),
+                (
+                    "params".into(),
+                    MetaValue::List(vec![
+                        MetaValue::Node(Box::new(MetaNode::leaf(
+                            NodeType::Param,
+                            vec![("kind".into(), MetaValue::Atom("positional".into()))],
+                            MetaValue::String("left".into()),
+                        ))),
+                        MetaValue::Node(Box::new(MetaNode::leaf(
+                            NodeType::Param,
+                            vec![("kind".into(), MetaValue::Atom("positional".into()))],
+                            MetaValue::String("right".into()),
+                        ))),
+                    ]),
+                ),
+            ],
+            vec![],
+        );
+
+        let fns = extract_functions(&fn_node);
+        assert_eq!(fns.len(), 1);
+        assert_eq!(fns[0].name, "compute");
+        assert_eq!(fns[0].arity, 2);
+        assert_eq!(fns[0].params, vec!["left", "right"]);
+        assert_eq!(fns[0].visibility, "protected");
+    }
+
+    #[test]
+    fn extract_macros_and_containers_work() {
+        let mac = MetaNode::composite(
+            NodeType::MacroDef,
+            vec![
+                ("name".into(), MetaValue::String("unless".into())),
+                ("line".into(), MetaValue::Int(10)),
+            ],
+            vec![],
+        );
+        let container = MetaNode::composite(
+            NodeType::Container,
+            vec![
+                ("container_type".into(), MetaValue::Atom("fsm".into())),
+                ("name".into(), MetaValue::String("TrafficLight".into())),
+                ("language".into(), MetaValue::Atom("cure".into())),
+            ],
+            vec![mac],
+        );
+
+        let containers = extract_containers(&container);
+        assert_eq!(containers.len(), 1);
+        assert_eq!(containers[0].name, "TrafficLight");
+        assert_eq!(containers[0].container_type, "fsm");
+
+        let macros = extract_macros(&container);
+        assert_eq!(macros.len(), 1);
+        assert_eq!(macros[0].name, "unless");
+        assert_eq!(macros[0].line, Some(10));
     }
 }

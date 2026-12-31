@@ -3,7 +3,7 @@
 //! Bridges ragex's analysis output (MetaAST trees) to dllb's storage layer
 //! by producing batches of document and edge operations ready for bulk insertion.
 
-use crate::extract::{extract_calls, extract_functions, extract_imports, walk};
+use crate::extract::{extract_calls, extract_functions, extract_imports, extract_macros, walk};
 use crate::meta_ast::{MetaNode, MetaValue, NodeType};
 use crate::schemas::{EDGE_CALLS, EDGE_CONTAINS, EDGE_IMPORTS};
 
@@ -15,6 +15,10 @@ pub struct AstDocument {
     pub kind: String,
     pub language: String,
     pub file_path: String,
+    pub module: Option<String>,
+    pub arity: Option<i64>,
+    pub visibility: Option<String>,
+    pub project_path: Option<String>,
     pub line_start: Option<i64>,
     pub line_end: Option<i64>,
     pub source_text: Option<String>,
@@ -82,6 +86,11 @@ fn function_id(file_path: &str, name: &str, arity: usize) -> String {
     format!("{}::{}/{}", encode_path(file_path), name, arity)
 }
 
+/// Generate a deterministic ID for a macro definition node.
+fn macro_id(file_path: &str, name: &str) -> String {
+    format!("{}::macro::{}", encode_path(file_path), name)
+}
+
 /// Generate a deterministic ID for an import target.
 fn import_id(source: &str) -> String {
     format!("import::{}", source)
@@ -124,6 +133,8 @@ pub fn prepare_batch(root: &MetaNode, file_path: &str, language: &str) -> Ingest
     });
 
     // Process container nodes at the top level and nested
+    let mut seen_fn_ids = std::collections::HashSet::new();
+
     walk(root, &mut |node| {
         if node.node_type == NodeType::Container {
             let name = node.get_meta_str("name").unwrap_or("anonymous").to_string();
@@ -131,10 +142,8 @@ pub fn prepare_batch(root: &MetaNode, file_path: &str, language: &str) -> Ingest
                 .get_meta_str("container_type")
                 .unwrap_or("container")
                 .to_string();
-            let line_start = match node.get_meta("line") {
-                Some(MetaValue::Int(l)) => Some(*l),
-                _ => None,
-            };
+            let line_start = node.line_start();
+            let line_end = node.line_end();
             let source_text = node.get_meta_str("source").map(String::from);
             let docstring = node.get_meta_str("doc").map(String::from);
             let ast_serialized = serde_json::to_string(node).ok();
@@ -147,8 +156,12 @@ pub fn prepare_batch(root: &MetaNode, file_path: &str, language: &str) -> Ingest
                 kind: kind.clone(),
                 language: language.to_string(),
                 file_path: file_path.to_string(),
+                module: Some(name.clone()),
+                arity: None,
+                visibility: node.get_meta_str("visibility").map(String::from),
+                project_path: None,
                 line_start,
-                line_end: None,
+                line_end,
                 source_text,
                 signature: None,
                 docstring,
@@ -160,22 +173,25 @@ pub fn prepare_batch(root: &MetaNode, file_path: &str, language: &str) -> Ingest
             let functions = extract_functions(node);
             for func in &functions {
                 let fid = function_id(file_path, &func.name, func.arity);
+                seen_fn_ids.insert(fid.clone());
 
                 let mut func_source = None;
                 let mut func_doc = None;
+                let mut func_line_end = None;
                 let mut func_ast_serialized = None;
 
                 // Walk to find this specific FunctionDef node inside this container
                 walk(node, &mut |n| {
                     if n.node_type == NodeType::FunctionDef
                         && n.get_meta_str("name") == Some(&func.name)
-                        && n.get_meta("arity").map_or(0, |v| match v {
+                        && n.get_meta("arity").map_or(func.arity, |v| match v {
                             MetaValue::Int(i) => *i as usize,
-                            _ => 0,
+                            _ => func.arity,
                         }) == func.arity
                     {
                         func_source = n.get_meta_str("source").map(String::from);
                         func_doc = n.get_meta_str("doc").map(String::from);
+                        func_line_end = n.line_end();
                         func_ast_serialized = serde_json::to_string(n).ok();
                     }
                 });
@@ -186,8 +202,12 @@ pub fn prepare_batch(root: &MetaNode, file_path: &str, language: &str) -> Ingest
                     kind: "function_def".to_string(),
                     language: language.to_string(),
                     file_path: file_path.to_string(),
+                    module: Some(name.clone()),
+                    arity: Some(func.arity as i64),
+                    visibility: Some(func.visibility.clone()),
+                    project_path: None,
                     line_start: func.line,
-                    line_end: None,
+                    line_end: func_line_end,
                     source_text: func_source,
                     signature: Some(format!(
                         "{}({}) [{}]",
@@ -205,6 +225,34 @@ pub fn prepare_batch(root: &MetaNode, file_path: &str, language: &str) -> Ingest
                     from_id: cid.clone(),
                     edge_type: EDGE_CONTAINS.to_string(),
                     to_id: fid.clone(),
+                });
+                stats.edges += 1;
+            }
+
+            // Extract macro definitions within this container
+            for mac in extract_macros(node) {
+                let mid = macro_id(file_path, &mac.name);
+                documents.push(AstDocument {
+                    id: mid.clone(),
+                    name: mac.name.clone(),
+                    kind: "macro_def".to_string(),
+                    language: language.to_string(),
+                    file_path: file_path.to_string(),
+                    module: Some(name.clone()),
+                    arity: None,
+                    visibility: None,
+                    project_path: None,
+                    line_start: mac.line,
+                    line_end: None,
+                    source_text: None,
+                    signature: None,
+                    docstring: None,
+                    ast_serialized: None,
+                });
+                edges.push(AstEdge {
+                    from_id: cid.clone(),
+                    edge_type: EDGE_CONTAINS.to_string(),
+                    to_id: mid,
                 });
                 stats.edges += 1;
             }
@@ -229,9 +277,9 @@ pub fn prepare_batch(root: &MetaNode, file_path: &str, language: &str) -> Ingest
                 walk(node, &mut |child| {
                     if child.node_type == NodeType::FunctionDef
                         && child.get_meta_str("name") == Some(&func.name)
-                        && child.get_meta("arity").map_or(0, |v| match v {
+                        && child.get_meta("arity").map_or(func.arity, |v| match v {
                             MetaValue::Int(i) => *i as usize,
-                            _ => 0,
+                            _ => func.arity,
                         }) == func.arity
                     {
                         let calls = extract_calls(child);
@@ -255,65 +303,75 @@ pub fn prepare_batch(root: &MetaNode, file_path: &str, language: &str) -> Ingest
         }
     });
 
-    // Handle top-level FunctionDef nodes not inside a Container
-    if root.node_type == NodeType::FunctionDef {
-        let functions = extract_functions(root);
-        for func in &functions {
-            let fid = function_id(file_path, &func.name, func.arity);
+    // Handle top-level FunctionDef nodes not inside a Container (e.g., root is
+    // FunctionDef or a Block containing top-level functions in Python/JS/Go/Rust/C++)
+    let top_level_functions = extract_functions(root);
+    for func in &top_level_functions {
+        let fid = function_id(file_path, &func.name, func.arity);
+        if seen_fn_ids.contains(&fid) {
+            continue;
+        }
+        seen_fn_ids.insert(fid.clone());
 
-            let mut func_source = None;
-            let mut func_doc = None;
-            let mut func_ast_serialized = None;
+        let mut func_source = None;
+        let mut func_doc = None;
+        let mut func_line_end = None;
+        let mut func_ast_serialized = None;
+        let mut func_calls = Vec::new();
 
-            walk(root, &mut |n| {
-                if n.node_type == NodeType::FunctionDef
-                    && n.get_meta_str("name") == Some(&func.name)
-                    && n.get_meta("arity").map_or(0, |v| match v {
-                        MetaValue::Int(i) => *i as usize,
-                        _ => 0,
-                    }) == func.arity
-                {
-                    func_source = n.get_meta_str("source").map(String::from);
-                    func_doc = n.get_meta_str("doc").map(String::from);
-                    func_ast_serialized = serde_json::to_string(n).ok();
-                }
-            });
-
-            documents.push(AstDocument {
-                id: fid.clone(),
-                name: func.name.clone(),
-                kind: "function_def".to_string(),
-                language: language.to_string(),
-                file_path: file_path.to_string(),
-                line_start: func.line,
-                line_end: None,
-                source_text: func_source,
-                signature: Some(format!(
-                    "{}({}) [{}]",
-                    func.name,
-                    func.params.join(", "),
-                    func.visibility
-                )),
-                docstring: func_doc,
-                ast_serialized: func_ast_serialized,
-            });
-            stats.functions += 1;
-
-            let calls = extract_calls(root);
-            for call in &calls {
-                let tid = if let Some(local_arity) = local_fns.get(call) {
-                    function_id(file_path, call, *local_arity)
-                } else {
-                    call_target_id(call)
-                };
-                edges.push(AstEdge {
-                    from_id: fid.clone(),
-                    edge_type: EDGE_CALLS.to_string(),
-                    to_id: tid,
-                });
-                stats.calls += 1;
-                stats.edges += 1;
+        walk(root, &mut |n| {
+            if n.node_type == NodeType::FunctionDef
+                && n.get_meta_str("name") == Some(&func.name)
+                && n.get_meta("arity").map_or(func.arity, |v| match v {
+                    MetaValue::Int(i) => *i as usize,
+                    _ => func.arity,
+                }) == func.arity
+            {
+                func_source = n.get_meta_str("source").map(String::from);
+                func_doc = n.get_meta_str("doc").map(String::from);
+                func_line_end = n.line_end();
+                func_ast_serialized = serde_json::to_string(n).ok();
+                func_calls = extract_calls(n);
             }
+        });
+
+        documents.push(AstDocument {
+            id: fid.clone(),
+            name: func.name.clone(),
+            kind: "function_def".to_string(),
+            language: language.to_string(),
+            file_path: file_path.to_string(),
+            module: None,
+            arity: Some(func.arity as i64),
+            visibility: Some(func.visibility.clone()),
+            project_path: None,
+            line_start: func.line,
+            line_end: func_line_end,
+            source_text: func_source,
+            signature: Some(format!(
+                "{}({}) [{}]",
+                func.name,
+                func.params.join(", "),
+                func.visibility
+            )),
+            docstring: func_doc,
+            ast_serialized: func_ast_serialized,
+        });
+        stats.functions += 1;
+
+        for call in &func_calls {
+            let tid = if let Some(local_arity) = local_fns.get(call) {
+                function_id(file_path, call, *local_arity)
+            } else {
+                call_target_id(call)
+            };
+            edges.push(AstEdge {
+                from_id: fid.clone(),
+                edge_type: EDGE_CALLS.to_string(),
+                to_id: tid,
+            });
+            stats.calls += 1;
+            stats.edges += 1;
         }
     }
 
@@ -349,6 +407,18 @@ pub fn generate_dllb_queries(batch: &IngestBatch) -> Vec<String> {
         sets.push(format!("language = '{}'", escape_str(&doc.language)));
         sets.push(format!("file_path = '{}'", escape_str(&doc.file_path)));
 
+        if let Some(ref module) = doc.module {
+            sets.push(format!("module = '{}'", escape_str(module)));
+        }
+        if let Some(arity) = doc.arity {
+            sets.push(format!("arity = {}", arity));
+        }
+        if let Some(ref vis) = doc.visibility {
+            sets.push(format!("visibility = '{}'", escape_str(vis)));
+        }
+        if let Some(ref proj) = doc.project_path {
+            sets.push(format!("project_path = '{}'", escape_str(proj)));
+        }
         if let Some(line) = doc.line_start {
             sets.push(format!("line_start = {}", line));
         }
@@ -780,5 +850,26 @@ mod tests {
             // No whitespace: a space would split the id into two tokens.
             assert!(!doc.id.contains(char::is_whitespace), "{:?}", doc.id);
         }
+    }
+
+    #[test]
+    fn prepare_batch_indexes_top_level_block_functions_and_macros() {
+        let top_fn = MetaNode::composite(
+            NodeType::FunctionDef,
+            vec![
+                ("name".into(), MetaValue::String("main".into())),
+                ("arity".into(), MetaValue::Int(0)),
+                ("visibility".into(), MetaValue::Atom("public".into())),
+                ("params".into(), MetaValue::List(vec![])),
+            ],
+            vec![],
+        );
+        let root = MetaNode::composite(NodeType::Block, vec![], vec![top_fn]);
+        let batch = prepare_batch(&root, "src/main.py", "python");
+        assert_eq!(batch.stats.functions, 1);
+        assert_eq!(batch.documents.len(), 1);
+        assert_eq!(batch.documents[0].name, "main");
+        assert_eq!(batch.documents[0].arity, Some(0));
+        assert_eq!(batch.documents[0].visibility.as_deref(), Some("public"));
     }
 }

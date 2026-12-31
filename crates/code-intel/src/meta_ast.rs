@@ -23,8 +23,8 @@ pub enum Layer {
 
 /// All MetaAST node types from the specification.
 ///
-/// Covers M2.1 Core (19 types), M2.2 Extended (14 types),
-/// M2.2s Structural (11 types), M2.3 Native (1 type), and Special (1 type).
+/// Covers M2.1 Core (20 types), M2.2 Extended (17 types),
+/// M2.2s Structural (14 types), and M2.3 Native (1 type) = 52 types total.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum NodeType {
     // -- M2.1 Core (all languages) --
@@ -47,6 +47,8 @@ pub enum NodeType {
     StringInterpolation,
     BinSegment,
     Comment,
+    /// Wildcard pattern (`_`), distinct from atom `:_` and `nil`.
+    Wildcard,
 
     // -- M2.2 Extended (most languages) --
     Loop,
@@ -55,6 +57,7 @@ pub enum NodeType {
     PatternMatch,
     MatchArm,
     ExceptionHandling,
+    Export,
     AsyncOperation,
     Yield,
     Comprehension,
@@ -63,6 +66,8 @@ pub enum NodeType {
     Pipe,
     Pin,
     AssertType,
+    Spread,
+    Labeled,
 
     // -- M2.2s Structural (organizational) --
     Container,
@@ -76,13 +81,12 @@ pub enum NodeType {
     Decorator,
     RecordUpdate,
     ChildSpec,
+    MacroDef,
+    Precedencegroup,
+    Fixity,
 
     // -- M2.3 Native (language-specific) --
     LanguageSpecific,
-
-    // -- Special --
-    /// The `:_` wildcard pattern.
-    Wildcard,
 }
 
 impl NodeType {
@@ -108,7 +112,8 @@ impl NodeType {
             | NodeType::Range
             | NodeType::StringInterpolation
             | NodeType::BinSegment
-            | NodeType::Comment => Layer::Core,
+            | NodeType::Comment
+            | NodeType::Wildcard => Layer::Core,
 
             // Extended
             NodeType::Loop
@@ -117,6 +122,7 @@ impl NodeType {
             | NodeType::PatternMatch
             | NodeType::MatchArm
             | NodeType::ExceptionHandling
+            | NodeType::Export
             | NodeType::AsyncOperation
             | NodeType::Yield
             | NodeType::Comprehension
@@ -124,7 +130,9 @@ impl NodeType {
             | NodeType::Filter
             | NodeType::Pipe
             | NodeType::Pin
-            | NodeType::AssertType => Layer::Extended,
+            | NodeType::AssertType
+            | NodeType::Spread
+            | NodeType::Labeled => Layer::Extended,
 
             // Structural
             NodeType::Container
@@ -137,10 +145,12 @@ impl NodeType {
             | NodeType::TypeAnnotation
             | NodeType::Decorator
             | NodeType::RecordUpdate
-            | NodeType::ChildSpec => Layer::Structural,
+            | NodeType::ChildSpec
+            | NodeType::MacroDef
+            | NodeType::Precedencegroup
+            | NodeType::Fixity => Layer::Structural,
 
             NodeType::LanguageSpecific => Layer::Native,
-            NodeType::Wildcard => Layer::Special,
         }
     }
 
@@ -166,12 +176,14 @@ impl NodeType {
             NodeType::StringInterpolation => "string_interpolation",
             NodeType::BinSegment => "bin_segment",
             NodeType::Comment => "comment",
+            NodeType::Wildcard => "wildcard",
             NodeType::Loop => "loop",
             NodeType::Lambda => "lambda",
             NodeType::CollectionOp => "collection_op",
             NodeType::PatternMatch => "pattern_match",
             NodeType::MatchArm => "match_arm",
             NodeType::ExceptionHandling => "exception_handling",
+            NodeType::Export => "export",
             NodeType::AsyncOperation => "async_operation",
             NodeType::Yield => "yield",
             NodeType::Comprehension => "comprehension",
@@ -180,6 +192,8 @@ impl NodeType {
             NodeType::Pipe => "pipe",
             NodeType::Pin => "pin",
             NodeType::AssertType => "assert_type",
+            NodeType::Spread => "spread",
+            NodeType::Labeled => "labeled",
             NodeType::Container => "container",
             NodeType::FunctionDef => "function_def",
             NodeType::Param => "param",
@@ -191,8 +205,10 @@ impl NodeType {
             NodeType::Decorator => "decorator",
             NodeType::RecordUpdate => "record_update",
             NodeType::ChildSpec => "child_spec",
+            NodeType::MacroDef => "macro_def",
+            NodeType::Precedencegroup => "precedencegroup",
+            NodeType::Fixity => "fixity",
             NodeType::LanguageSpecific => "language_specific",
-            NodeType::Wildcard => "_",
         }
     }
 
@@ -218,12 +234,14 @@ impl NodeType {
             "string_interpolation" => Some(NodeType::StringInterpolation),
             "bin_segment" => Some(NodeType::BinSegment),
             "comment" => Some(NodeType::Comment),
+            "wildcard" | "_" => Some(NodeType::Wildcard),
             "loop" => Some(NodeType::Loop),
             "lambda" => Some(NodeType::Lambda),
             "collection_op" => Some(NodeType::CollectionOp),
             "pattern_match" => Some(NodeType::PatternMatch),
             "match_arm" => Some(NodeType::MatchArm),
             "exception_handling" => Some(NodeType::ExceptionHandling),
+            "export" => Some(NodeType::Export),
             "async_operation" => Some(NodeType::AsyncOperation),
             "yield" => Some(NodeType::Yield),
             "comprehension" => Some(NodeType::Comprehension),
@@ -232,6 +250,8 @@ impl NodeType {
             "pipe" => Some(NodeType::Pipe),
             "pin" => Some(NodeType::Pin),
             "assert_type" => Some(NodeType::AssertType),
+            "spread" => Some(NodeType::Spread),
+            "labeled" => Some(NodeType::Labeled),
             "container" => Some(NodeType::Container),
             "function_def" => Some(NodeType::FunctionDef),
             "param" => Some(NodeType::Param),
@@ -243,8 +263,10 @@ impl NodeType {
             "decorator" => Some(NodeType::Decorator),
             "record_update" => Some(NodeType::RecordUpdate),
             "child_spec" => Some(NodeType::ChildSpec),
+            "macro_def" => Some(NodeType::MacroDef),
+            "precedencegroup" => Some(NodeType::Precedencegroup),
+            "fixity" => Some(NodeType::Fixity),
             "language_specific" => Some(NodeType::LanguageSpecific),
-            "_" => Some(NodeType::Wildcard),
             _ => None,
         }
     }
@@ -260,6 +282,7 @@ pub enum MetaValue {
     Null,
     Atom(String),
     List(Vec<MetaValue>),
+    Map(Vec<(String, MetaValue)>),
     Node(Box<MetaNode>),
 }
 
@@ -319,6 +342,26 @@ impl MetaNode {
         }
     }
 
+    /// Get a metadata integer value by key.
+    pub fn get_meta_int(&self, key: &str) -> Option<i64> {
+        match self.get_meta(key) {
+            Some(MetaValue::Int(i)) => Some(*i),
+            _ => None,
+        }
+    }
+
+    /// Get the starting line number (`line` or `line_start`).
+    pub fn line_start(&self) -> Option<i64> {
+        self.get_meta_int("line")
+            .or_else(|| self.get_meta_int("line_start"))
+    }
+
+    /// Get the ending line number (`end_line` or `line_end`).
+    pub fn line_end(&self) -> Option<i64> {
+        self.get_meta_int("end_line")
+            .or_else(|| self.get_meta_int("line_end"))
+    }
+
     /// Get child nodes (empty vec for leaf nodes).
     pub fn child_nodes(&self) -> &[MetaNode] {
         match &self.children {
@@ -347,7 +390,7 @@ mod tests {
 
     #[test]
     fn all_node_types_have_atom_names() {
-        // Verify the full 46 node types are covered (45 Metastatic + wildcard).
+        // Verify the full 52 canonical MetaAST node types are covered.
         let types = [
             NodeType::Literal,
             NodeType::Variable,
@@ -368,12 +411,14 @@ mod tests {
             NodeType::StringInterpolation,
             NodeType::BinSegment,
             NodeType::Comment,
+            NodeType::Wildcard,
             NodeType::Loop,
             NodeType::Lambda,
             NodeType::CollectionOp,
             NodeType::PatternMatch,
             NodeType::MatchArm,
             NodeType::ExceptionHandling,
+            NodeType::Export,
             NodeType::AsyncOperation,
             NodeType::Yield,
             NodeType::Comprehension,
@@ -382,6 +427,8 @@ mod tests {
             NodeType::Pipe,
             NodeType::Pin,
             NodeType::AssertType,
+            NodeType::Spread,
+            NodeType::Labeled,
             NodeType::Container,
             NodeType::FunctionDef,
             NodeType::Param,
@@ -393,32 +440,42 @@ mod tests {
             NodeType::Decorator,
             NodeType::RecordUpdate,
             NodeType::ChildSpec,
+            NodeType::MacroDef,
+            NodeType::Precedencegroup,
+            NodeType::Fixity,
             NodeType::LanguageSpecific,
-            NodeType::Wildcard,
         ];
-        assert_eq!(types.len(), 46);
+        assert_eq!(types.len(), 52);
         for t in &types {
             let name = t.atom_name();
             assert!(!name.is_empty());
             assert_eq!(NodeType::from_atom(name), Some(*t));
         }
+        // Backwards-compatible alias for Wildcard
+        assert_eq!(NodeType::from_atom("_"), Some(NodeType::Wildcard));
     }
 
     #[test]
     fn layer_classification() {
         assert_eq!(NodeType::Literal.layer(), Layer::Core);
         assert_eq!(NodeType::Throw.layer(), Layer::Core);
+        assert_eq!(NodeType::Wildcard.layer(), Layer::Core);
         assert_eq!(NodeType::Loop.layer(), Layer::Extended);
+        assert_eq!(NodeType::Export.layer(), Layer::Extended);
         assert_eq!(NodeType::Yield.layer(), Layer::Extended);
         assert_eq!(NodeType::Pipe.layer(), Layer::Extended);
         assert_eq!(NodeType::Pin.layer(), Layer::Extended);
         assert_eq!(NodeType::AssertType.layer(), Layer::Extended);
+        assert_eq!(NodeType::Spread.layer(), Layer::Extended);
+        assert_eq!(NodeType::Labeled.layer(), Layer::Extended);
         assert_eq!(NodeType::Container.layer(), Layer::Structural);
         assert_eq!(NodeType::Decorator.layer(), Layer::Structural);
         assert_eq!(NodeType::RecordUpdate.layer(), Layer::Structural);
         assert_eq!(NodeType::ChildSpec.layer(), Layer::Structural);
+        assert_eq!(NodeType::MacroDef.layer(), Layer::Structural);
+        assert_eq!(NodeType::Precedencegroup.layer(), Layer::Structural);
+        assert_eq!(NodeType::Fixity.layer(), Layer::Structural);
         assert_eq!(NodeType::LanguageSpecific.layer(), Layer::Native);
-        assert_eq!(NodeType::Wildcard.layer(), Layer::Special);
     }
 
     #[test]
